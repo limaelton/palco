@@ -506,30 +506,33 @@ function cleanChart(text, noTabs) {
   });
   return out.join('\n') + '\n';
 }
-/* Só os acordes: tira a letra e deixa as seções (Intro, Verso, Refrão...) com os acordes de cada frase. */
+/* Só os acordes: tira a letra e deixa as seções (Intro, Verso, Refrão...) com os acordes.
+   Cada frase da letra vira um compasso separado por "|", até 4 por linha. */
 function chordsOnly(text) {
-  var out = [], sec = null, pend = false;
+  var out = [], buf = [];
+  function flush() {
+    for (var i = 0; i < buf.length; i += 4) out.push(buf.slice(i, i + 4).join('   |   '));
+    if (buf.length) out.push('');
+    buf = [];
+  }
+  function dropEmpty() { if (out.length && /^\{comment:/.test(out[out.length - 1])) out.pop(); }
   function label(n) {
-    n = String(n || '').trim();
-    if (!n) return;
-    if (out.length && out[out.length - 1] !== '') out.push('');
-    sec = out.length; out.push('{comment: ' + n + '}'); pend = true;
+    flush(); dropEmpty();
+    while (out.length && out[out.length - 1] === '') out.pop();
+    if (out.length) out.push('');
+    out.push('{comment: ' + String(n).trim() + '}');
   }
   String(text || '').split('\n').forEach(function (l) {
     var c = /^\s*\{\s*(?:c|comment)\s*:\s*(.*?)\s*\}\s*$/i.exec(l);
-    if (c) { if (pend) out.splice(sec, out.length - sec); label(c[1]); return; }
-    if (!l.trim()) { if (out.length && out[out.length - 1] !== '' && !pend) out.push(''); return; }
+    if (c) { label(c[1]); return; }
+    if (!l.trim()) { flush(); return; }
     if (!isChordLine(l)) return;
     var toks = l.trim().split(/\s+/), lb = /^\[([^\]]+)\]$|^([A-Za-zÀ-ÿ]{2,}):$/.exec(toks[0]);
-    if (lb && toks.length > 1 && !isChord(toks[0].replace(/[\[\]:]/g, ''))) {
-      if (pend) out.splice(sec, out.length - sec);
-      label(lb[1] || lb[2]); toks.shift();
-    }
-    out.push(toks.join('  ')); pend = false;
+    if (lb && toks.length > 1 && !isChord(toks[0].replace(/[\[\]:]/g, ''))) { label(lb[1] || lb[2]); toks.shift(); }
+    buf.push(toks.join('  '));
   });
-  if (pend) out.splice(sec, out.length - sec);
+  flush(); dropEmpty();
   while (out.length && out[out.length - 1] === '') out.pop();
-  while (out.length && out[0] === '') out.shift();
   return out.join('\n') + '\n';
 }
 function cleanTitle(t) {
