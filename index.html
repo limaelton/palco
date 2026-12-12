@@ -128,7 +128,7 @@ pre.ex{font-family:var(--mono);font-size:13px;white-space:pre-wrap;color:var(--m
 var KEY = 'palco.v1', PKEY = 'palco.prefs.v1';
 var memOnly = false;
 var state = { songs: [], sets: [], seeded: false };
-var prefs = { fs: 26, speed: 3, midiOn: false, midiOut: '', midiCh: 16, proxy: '' };
+var prefs = { fs: 26, speed: 3, midiOn: false, midiOut: '', midiCh: 16, proxy: '', chordsOnly: true };
 var ui = { tab: 'songs', view: 'home', q: '', draft: null, setId: null, stage: null, confirm: null, pick: false, pq: '', returnTo: null };
 
 function load() {
@@ -450,7 +450,7 @@ function handleFiles(files) {
 /* ---------- Importar cifra de um site (link ou texto colado) ---------- */
 /* O Safari não deixa a página ler outro site direto (CORS). A busca passa por um leitor
    público (r.jina.ai) ou por um endereço próprio cadastrado em Ajustes. */
-var imp = { open: false, url: '', text: '', busy: false, msg: '', err: false, noTabs: true };
+var imp = { open: false, url: '', text: '', busy: false, msg: '', err: false };
 function proxyList(u) {
   var l = [];
   var own = String(prefs.proxy || '').trim();
@@ -506,6 +506,32 @@ function cleanChart(text, noTabs) {
   });
   return out.join('\n') + '\n';
 }
+/* Só os acordes: tira a letra e deixa as seções (Intro, Verso, Refrão...) com os acordes de cada frase. */
+function chordsOnly(text) {
+  var out = [], sec = null, pend = false;
+  function label(n) {
+    n = String(n || '').trim();
+    if (!n) return;
+    if (out.length && out[out.length - 1] !== '') out.push('');
+    sec = out.length; out.push('{comment: ' + n + '}'); pend = true;
+  }
+  String(text || '').split('\n').forEach(function (l) {
+    var c = /^\s*\{\s*(?:c|comment)\s*:\s*(.*?)\s*\}\s*$/i.exec(l);
+    if (c) { if (pend) out.splice(sec, out.length - sec); label(c[1]); return; }
+    if (!l.trim()) { if (out.length && out[out.length - 1] !== '' && !pend) out.push(''); return; }
+    if (!isChordLine(l)) return;
+    var toks = l.trim().split(/\s+/), lb = /^\[([^\]]+)\]$|^([A-Za-zÀ-ÿ]{2,}):$/.exec(toks[0]);
+    if (lb && toks.length > 1 && !isChord(toks[0].replace(/[\[\]:]/g, ''))) {
+      if (pend) out.splice(sec, out.length - sec);
+      label(lb[1] || lb[2]); toks.shift();
+    }
+    out.push(toks.join('  ')); pend = false;
+  });
+  if (pend) out.splice(sec, out.length - sec);
+  while (out.length && out[out.length - 1] === '') out.pop();
+  while (out.length && out[0] === '') out.shift();
+  return out.join('\n') + '\n';
+}
 function cleanTitle(t) {
   return String(t || '').replace(/\((cifra|letra)[^)]*\)/ig, '').replace(/^\s*(cifra|letra)\s*(de|:)\s*/i, '').replace(/\s+(cifra|chords|tab)\s*$/i, '').trim();
 }
@@ -550,7 +576,8 @@ function parsePage(html, url) {
 function importToDraft(r, src) {
   var d = newDraft();
   d.title = r.title || ''; d.artist = r.artist || ''; d.key = r.key || '';
-  d.chart = cleanChart(r.chart, imp.noTabs);
+  d.chart = cleanChart(r.chart, true);
+  if (prefs.chordsOnly !== false) d.chart = chordsOnly(d.chart);
   imp.open = false; imp.url = ''; imp.text = ''; imp.msg = ''; imp.busy = false;
   ui.draft = d; ui.view = 'song-edit'; render();
   toast(src === 'link' ? 'Cifra importada. Revise e salve.' : 'Texto convertido. Revise e salve.');
@@ -596,7 +623,7 @@ function importHTML() {
     '<label class="f" for="imp-url">Link da cifra (Cifra Club, Cifras.com.br e outros)</label>' +
     '<div class="row" style="flex-wrap:wrap"><input class="in grow" id="imp-url" data-f="imp-url" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://www.cifraclub.com.br/artista/musica/" value="' + esc(imp.url) + '" style="min-width:220px">' +
     '<button class="btn pri" data-a="imp-link"' + (imp.busy ? ' disabled' : '') + '>' + (imp.busy ? 'Buscando…' : 'Importar') + '</button></div>' +
-    '<label class="row note" style="margin:12px 0;gap:8px"><input type="checkbox" data-f="imp-notabs"' + (imp.noTabs ? ' checked' : '') + ' style="width:22px;height:22px"> Tirar as tablaturas de violão/guitarra</label>' +
+    '<label class="row note" style="margin:12px 0;gap:8px"><input type="checkbox" data-f="imp-chords"' + (prefs.chordsOnly !== false ? ' checked' : '') + ' style="width:22px;height:22px"> Só os acordes, por seção (sem a letra)</label>' +
     (imp.msg ? '<div class="' + (imp.err ? 'warn' : 'note') + '" role="status" style="margin-bottom:12px">' + esc(imp.msg) + '</div>' : '') +
     '<label class="f" for="imp-text" style="margin-top:6px">Ou cole o texto da cifra</label>' +
     '<textarea class="in chart-in" id="imp-text" data-f="imp-text" wrap="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="min-height:180px" placeholder="Cole aqui a cifra copiada do site">' + esc(imp.text) + '</textarea>' +
@@ -966,7 +993,7 @@ document.addEventListener('input', function (e) {
   else if (f === 'pq') { ui.pq = v; $('#picklist').innerHTML = pickListHTML(getSet(ui.setId)); }
   else if (f === 'imp-url') imp.url = v;
   else if (f === 'imp-text') imp.text = v;
-  else if (f === 'imp-notabs') imp.noTabs = t.checked;
+  else if (f === 'imp-chords') { prefs.chordsOnly = t.checked; savePrefs(); }
   else if (f === 'pf-proxy') { prefs.proxy = v.trim(); savePrefs(); }
   else if (f === 'midi-out') { prefs.midiOut = v; savePrefs(); midiPick(); }
   else if (f === 'midi-ch') { prefs.midiCh = parseInt(v, 10) || 16; savePrefs(); }
@@ -979,7 +1006,7 @@ document.addEventListener('input', function (e) {
   }
 });
 document.addEventListener('change', function (e) {
-  if (e.target && e.target.getAttribute && e.target.getAttribute('data-f') === 'imp-notabs') imp.noTabs = e.target.checked;
+  if (e.target && e.target.getAttribute && e.target.getAttribute('data-f') === 'imp-chords') { prefs.chordsOnly = e.target.checked; savePrefs(); }
 });
 document.addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && e.target && e.target.id === 'imp-url') { e.preventDefault(); imp.url = e.target.value; if (!imp.busy) importLink(); }
