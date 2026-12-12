@@ -113,6 +113,36 @@ pre.ex{font-family:var(--mono);font-size:13px;white-space:pre-wrap;color:var(--m
 .nextup b{color:var(--text)}
 .nextup .brkl{color:var(--accent);font-weight:700;letter-spacing:.08em;text-transform:uppercase}
 .endmark{margin-top:2em;color:var(--muted);font-size:.5em;letter-spacing:.2em;text-transform:uppercase}
+
+/* Editor de cifra com painéis */
+.ed{display:grid;grid-template-columns:158px minmax(0,1fr) 214px;gap:8px;height:min(72vh,700px);margin-bottom:6px}
+.ed textarea.chart-in{height:100%;min-height:0;margin:0;resize:none}
+.edp{overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px}
+.edp h4{margin:8px 2px 5px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.edp h4:first-child{margin-top:2px}
+.edg{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.edg.c3{grid-template-columns:repeat(3,1fr)}
+.edg.c4{grid-template-columns:repeat(4,1fr)}
+.edg.c1{grid-template-columns:1fr}
+.eb{min-height:42px;padding:2px 4px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);font-weight:700;font-size:15px;line-height:1.1;touch-action:manipulation;-webkit-user-select:none;user-select:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eb:active{background:var(--accent);color:var(--accent-ink)}
+.eb.pt{font-size:14px;color:var(--text)}
+.eb.ch{color:var(--accent);font-size:16px}
+.eb.ch small{display:block;font-size:10px;color:var(--muted);font-weight:600;margin-top:1px}
+.eb.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.eb.tool{font-size:13px;font-weight:600;padding:2px}
+.eb.big{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-size:16px;min-height:46px}
+.eb.sm{min-height:36px;font-size:13px}
+.edkey{font-size:12px;color:var(--muted);margin:0 2px 6px}
+.edkey b{color:var(--accent)}
+@media (max-width:700px){
+  .ed{grid-template-columns:1fr;height:auto}
+  .ed textarea.chart-in{height:46vh}
+  .edp{max-height:none}
+  .edp .edg{grid-template-columns:repeat(4,1fr)}
+  .edp .edg.c1{grid-template-columns:1fr 1fr}
+  .edp .edg.c1.parts{grid-template-columns:repeat(3,1fr)}
+}
 </style>
 </head>
 <body>
@@ -128,7 +158,7 @@ pre.ex{font-family:var(--mono);font-size:13px;white-space:pre-wrap;color:var(--m
 var KEY = 'palco.v1', PKEY = 'palco.prefs.v1';
 var memOnly = false;
 var state = { songs: [], sets: [], seeded: false };
-var prefs = { fs: 26, speed: 3, midiOn: false, midiOut: '', midiCh: 16, proxy: '', chordsOnly: true };
+var prefs = { fs: 26, speed: 3, midiOn: false, midiOut: '', midiCh: 16, proxy: '', chordsOnly: true, edKbd: false };
 var ui = { tab: 'songs', view: 'home', q: '', draft: null, setId: null, stage: null, confirm: null, pick: false, pq: '', returnTo: null };
 
 function load() {
@@ -726,6 +756,7 @@ function backupHTML() {
 
 function songEditHTML() {
   var d = ui.draft, isNew = !getSong(d.id);
+  if (ed.id !== d.id) { ed.id = d.id; ed.s = ed.e = null; ed.undo = []; ed.build = false; ed.root = null; ed.q = ''; ed.bass = null; }
   return '<div class="wrap"><div class="top"><button class="btn' + (ui.confirm === 'discard' ? ' dng on' : '') + '" data-a="cancel-song">' + (ui.confirm === 'discard' ? 'Descartar alterações?' : '‹ Voltar') + '</button><div class="row">' +
     (!isNew ? '<button class="btn" data-a="stage-draft">Ver no palco</button>' : '') +
     '<button class="btn pri" data-a="save-song">Salvar</button></div></div>' +
@@ -739,7 +770,10 @@ function songEditHTML() {
     '<textarea class="in" id="d-notes" data-f="d-notes" style="min-height:80px">' + esc(d.notes) + '</textarea>' +
     '<label class="f" for="d-chart" style="margin-top:12px">Cifra</label>' +
     '<details><summary>Formatos aceitos</summary><pre class="ex">1) Acordes sobre a letra, alinhados com espaços:\n\nAm            F\nLetra da primeira linha\n\n2) ChordPro, acordes entre colchetes:\n\n[Am]Letra da [F]primeira linha\n\nDiretivas: {comment: Refrão}, {soc} ... {eoc}\nSeções como [Intro] aparecem como texto.</pre></details>' +
-    '<textarea class="in chart-in" id="d-chart" data-f="d-chart" wrap="off" autocapitalize="off" autocorrect="off" spellcheck="false">' + esc(d.chart) + '</textarea>' +
+    '<p class="note" style="margin:0 0 8px">Toque no ponto da cifra e use os botões dos lados para inserir a parte da música ou o acorde.</p>' +
+    '<div class="ed"><div class="edp" id="ed-left">' + edLeftHTML() + '</div>' +
+    '<textarea class="in chart-in" id="d-chart" data-f="d-chart" wrap="off" autocapitalize="off" autocorrect="off" spellcheck="false"' + (prefs.edKbd ? '' : ' inputmode="none"') + ' placeholder="Toque aqui e escolha uma parte da música à esquerda">' + esc(d.chart) + '</textarea>' +
+    '<div class="edp" id="ed-right">' + edRightHTML() + '</div></div>' +
     (!isNew ? '<div style="margin-top:18px"><button class="btn dng' + (ui.confirm === 'del-song' ? ' on' : '') + '" data-a="del-song">' + (ui.confirm === 'del-song' ? 'Toque de novo para excluir' : 'Excluir música') + '</button></div>' : '') +
     '</div>';
 }
@@ -867,6 +901,193 @@ function gotoSong(delta) {
   $('#stbody').scrollTop = 0;
 }
 
+/* ---------- Editor de cifra: painéis de partes e acordes ---------- */
+var ed = { id: null, s: null, e: null, undo: [], build: false, root: null, q: '', bass: null };
+var ED_SECS = ['Intro', 'Verso', 'Pré-refrão', 'Refrão', 'Ponte', 'Solo', 'Interlúdio', 'Final'];
+var ED_QUAL = ['', 'm', '7', 'm7', '7M', 'm7M', '6', 'm6', '9', 'm9', 'add9', '7(9)', 'sus4', 'sus2', '7sus4', '°', 'm7(b5)', '+', '7(13)', '7(b9)'];
+var MAJ = { iv: [0, 2, 4, 5, 7, 9, 11], tri: ['', 'm', 'm', '', '', 'm', '°'], tet: ['7M', 'm7', 'm7', '7M', '7', 'm7', 'm7(b5)'], rn: ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'] };
+var MIN = { iv: [0, 2, 3, 5, 7, 8, 10, 7], tri: ['m', '°', '', 'm', 'm', '', '', ''], tet: ['m7', 'm7(b5)', '7M', 'm7', 'm7', '7M', '7', '7'], rn: ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII', 'V'] };
+
+function edAttr(v) { return esc(v).replace(/"/g, '&quot;'); }
+function edBtn(cls, k, v, label) { return '<button type="button" class="eb ' + cls + '" data-a="ed" data-k="' + k + '" data-v="' + edAttr(v) + '">' + label + '</button>'; }
+function edKey() {
+  var d = ui.draft || {}, p = keyParse(d.key), guess = false;
+  if (!p) {
+    var m = /(^|[\s\[|(])([A-G][#b]?)(m(?!aj))?/.exec(String(d.chart || '').replace(/\{[^}]*\}/g, ''));
+    if (m) { p = { root: noteIndex(m[2]), minor: !!m[3] }; guess = true; }
+  }
+  if (!p) { p = { root: 0, minor: false }; guess = true; }
+  var maj = p.minor ? (p.root + 3) % 12 : p.root;
+  p.flat = FLATKEYS.indexOf(maj) >= 0 || (guess && /[A-G]b/.test(d.chart || ''));
+  p.guess = guess;
+  return p;
+}
+function edUsedChords() {
+  var seen = {}, out = [];
+  String((ui.draft && ui.draft.chart) || '').split('\n').forEach(function (l) {
+    if (/^\s*\{/.test(l)) return;
+    var re = /\[([^\]]+)\]/g, m;
+    while ((m = re.exec(l))) { var c = m[1].trim(); if (isChord(c) && !seen[c]) { seen[c] = 1; out.push(c); } }
+    if (isChordLine(l)) l.trim().split(/\s+/).forEach(function (t) {
+      var c = t.replace(/^[(|\[]+|[)|:\]]+$/g, '');
+      if (isChord(c) && !seen[c]) { seen[c] = 1; out.push(c); }
+    });
+  });
+  return out.slice(0, 24);
+}
+function edLeftHTML() {
+  return '<h4>Partes</h4><div class="edg c1 parts">' + ED_SECS.map(function (n) { return edBtn('pt', 'sec', n, esc(n)); }).join('') +
+    edBtn('pt', 'sec-other', '', 'Outra…') + '</div>' +
+    '<h4>Inserir</h4><div class="edg">' + edBtn('tool', 'txt', ' | ', '|') + edBtn('tool', 'txt', 'x2', 'x2') +
+    edBtn('tool', 'nl', '', '↵ Linha') + edBtn('tool', 'txt', ' ', 'Espaço') + '</div>' +
+    '<h4>Editar</h4><div class="edg c1">' + edBtn('tool', 'del', '', '⌫ Apagar') + edBtn('tool', 'undo', '', '↶ Desfazer') + '</div>' +
+    '<div class="edg c1" style="margin-top:5px">' + edBtn('tool' + (prefs.edKbd ? ' on' : ''), 'kbd', '', '⌨ Teclado ' + (prefs.edKbd ? 'ligado' : 'desligado')) + '</div>';
+}
+function edRightHTML() {
+  var p = edKey(), T = p.minor ? MIN : MAJ, h = '';
+  h += '<div class="edkey">Tom: <b>' + noteName(p.root, p.flat) + (p.minor ? 'm' : '') + '</b>' + (p.guess ? ' (preencha o campo Tom)' : '') + '</div>';
+  function row(qs, extra) {
+    return T.iv.map(function (iv, i) {
+      var c = noteName(p.root + iv, p.flat) + qs[i];
+      return edBtn('ch', 'ch', c, esc(c) + '<small>' + T.rn[i] + (extra && i === 7 ? ' harm.' : '') + '</small>');
+    }).join('');
+  }
+  h += '<h4>Acordes do tom</h4><div class="edg">' + row(T.tri, true) + '</div>';
+  h += '<h4>Com sétima</h4><div class="edg">' + row(T.tet, true) + '</div>';
+  var used = edUsedChords();
+  h += '<div id="ed-used">' + edUsedHTML(used) + '</div>';
+  h += '<h4>Montar acorde</h4>';
+  if (!ed.build) h += '<div class="edg c1">' + edBtn('tool', 'build', '', '+ Outro acorde') + '</div>';
+  else h += '<div id="ed-build">' + edBuildHTML(p) + '</div>';
+  return h;
+}
+function edUsedHTML(used) {
+  if (!used.length) return '';
+  return '<h4>Já na música</h4><div class="edg c3">' + used.map(function (c) { return edBtn('ch sm', 'ch', c, esc(c)); }).join('') + '</div>';
+}
+function edBuildName() { return ed.root == null ? '' : ed.root + ed.q + (ed.bass ? '/' + ed.bass : ''); }
+function edBuildHTML(p) {
+  p = p || edKey();
+  var notes = [], i, h = '';
+  for (i = 0; i < 12; i++) notes.push(noteName(i, p.flat));
+  h += '<div class="edkey" style="margin-top:2px">Nota</div><div class="edg c4">' + notes.map(function (n) { return edBtn('sm' + (ed.root === n ? ' on' : ''), 'b-root', n, esc(n)); }).join('') + '</div>';
+  h += '<div class="edkey" style="margin-top:8px">Tipo</div><div class="edg c3">' + ED_QUAL.map(function (q) { return edBtn('sm' + (ed.q === q ? ' on' : ''), 'b-q', q, q ? esc(q) : 'maior'); }).join('') + '</div>';
+  h += '<div class="edkey" style="margin-top:8px">Baixo</div><div class="edg c4">' + edBtn('sm' + (!ed.bass ? ' on' : ''), 'b-bass', '', '–') +
+    notes.map(function (n) { return edBtn('sm' + (ed.bass === n ? ' on' : ''), 'b-bass', n, '/' + esc(n)); }).join('') + '</div>';
+  var nm = edBuildName();
+  h += '<div class="edg c1" style="margin-top:8px">' + (nm ? edBtn('big', 'ch', nm, 'Inserir ' + esc(nm)) : '<div class="note" style="text-align:center">Escolha a nota</div>') +
+    edBtn('tool sm', 'build-close', '', 'Fechar') + '</div>';
+  return h;
+}
+function edTA() { return $('#d-chart'); }
+function edTrack() {
+  var ta = edTA();
+  if (ta && document.activeElement === ta) { ed.s = ta.selectionStart; ed.e = ta.selectionEnd; }
+}
+function edSel(ta) {
+  var n = ta.value.length;
+  if (document.activeElement === ta) return { s: ta.selectionStart, e: ta.selectionEnd };
+  if (ed.s == null) return { s: n, e: n };
+  return { s: Math.min(ed.s, n), e: Math.min(ed.e, n) };
+}
+function edApply(ta, val, caret) {
+  ed.undo.push({ v: ta.value, c: edSel(ta).s });
+  if (ed.undo.length > 60) ed.undo.shift();
+  edCommit(ta, val, caret);
+}
+function edCommit(ta, val, caret) {
+  ta.value = val; ui.draft.chart = val; ed.s = ed.e = caret;
+  edFocus(ta, caret);
+  var u = $('#ed-used'); if (u) u.innerHTML = edUsedHTML(edUsedChords());
+}
+function edFocus(ta, c) {
+  try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); }
+  try { ta.setSelectionRange(c, c); } catch (e) {}
+  /* deixa a linha do cursor visível dentro da caixa */
+  var line = ta.value.slice(0, c).split('\n').length - 1, lh = parseFloat(getComputedStyle(ta).lineHeight) || 22;
+  var y = line * lh, top = ta.scrollTop, hgt = ta.clientHeight;
+  if (y < top + lh) ta.scrollTop = Math.max(0, y - lh * 2);
+  else if (y > top + hgt - lh * 2) ta.scrollTop = y - hgt + lh * 3;
+}
+function edInsSection(name) {
+  var ta = edTA(), v = ta.value, r = edSel(ta);
+  var ls = v.lastIndexOf('\n', r.s - 1) + 1, le = v.indexOf('\n', r.s); if (le < 0) le = v.length;
+  var line = v.slice(ls, le), at;
+  if (!line.trim() || !v.slice(ls, r.s).trim()) at = ls; else at = le;
+  var pre = v.slice(0, at), post = v.slice(at), add = '';
+  if (pre && pre.slice(-1) !== '\n') add += '\n';
+  var p2 = pre + add;
+  if (p2 && !/\n\n$/.test(p2) && p2 !== '\n') add += '\n';
+  add += '{comment: ' + name + '}\n';
+  edApply(ta, pre + add + post, (pre + add).length);
+}
+function edInsText(t, isChordTok) {
+  var ta = edTA(), v = ta.value, r = edSel(ta);
+  var ls = v.lastIndexOf('\n', r.s - 1) + 1, le = v.indexOf('\n', r.s); if (le < 0) le = v.length;
+  if (isChordTok && /^\s*\{.*\}\s*$/.test(v.slice(ls, le))) { r = { s: le, e: le }; t = '\n' + t; }
+  var pre = v.slice(0, r.s), post = v.slice(r.e);
+  if (t !== ' ' && t.charAt(0) !== ' ' && t.charAt(0) !== '\n' && pre && !/\s$/.test(pre)) t = ' ' + t;
+  if (t.charAt(0) === ' ' && t.length > 1 && /\s$/.test(pre)) t = t.replace(/^ +/, '');
+  var tail = (t !== ' ' && post && !/^\s/.test(post)) ? ' ' : '';
+  if (t.slice(-1) === ' ' && t.length > 1 && /^ /.test(post)) t = t.replace(/ +$/, '');
+  edApply(ta, pre + t + tail + post, (pre + t).length);
+}
+function edDelete() {
+  var ta = edTA(), v = ta.value, r = edSel(ta);
+  if (r.e > r.s) { edApply(ta, v.slice(0, r.s) + v.slice(r.e), r.s); return; }
+  if (!r.s) return;
+  var pre = v.slice(0, r.s), cut;
+  if (pre.slice(-1) === '\n') cut = pre.slice(0, -1);
+  else if (/^\s*\{[^\n]*\}$/.test(pre.slice(pre.lastIndexOf('\n') + 1))) cut = pre.slice(0, pre.lastIndexOf('\n') + 1);
+  else cut = pre.replace(/[^\S\n]*\S+[^\S\n]*$/, '');
+  if (cut === pre) cut = pre.slice(0, -1);
+  edApply(ta, cut + v.slice(r.s), cut.length);
+}
+function edAction(k, v) {
+  var ta = edTA();
+  if (!ta || !ui.draft) return;
+  switch (k) {
+    case 'sec': edInsSection(v); break;
+    case 'sec-other':
+      edTrack();
+      var n = window.prompt('Nome da parte (ex.: Verso 2, Coda, Breque)', '');
+      if (n && n.trim()) edInsSection(n.trim().replace(/[{}]/g, ''));
+      break;
+    case 'ch': edInsText(v, true); break;
+    case 'txt': edInsText(v, v !== ' '); break;
+    case 'nl': edInsText('\n', false); break;
+    case 'del': edDelete(); break;
+    case 'undo':
+      var u = ed.undo.pop();
+      if (u) edCommit(ta, u.v, Math.min(u.c, u.v.length)); else toast('Nada para desfazer');
+      break;
+    case 'kbd':
+      edTrack();
+      prefs.edKbd = !prefs.edKbd; savePrefs();
+      if (prefs.edKbd) ta.removeAttribute('inputmode'); else ta.setAttribute('inputmode', 'none');
+      $('#ed-left').innerHTML = edLeftHTML();
+      ta.blur();
+      edFocus(ta, edSel(ta).s);
+      toast(prefs.edKbd ? 'Teclado ligado' : 'Teclado desligado: toque na cifra e use os botões');
+      break;
+    case 'build': ed.build = true; $('#ed-right').innerHTML = edRightHTML(); break;
+    case 'build-close': ed.build = false; $('#ed-right').innerHTML = edRightHTML(); break;
+    case 'b-root': ed.root = v; $('#ed-build').innerHTML = edBuildHTML(); break;
+    case 'b-q': ed.q = v; if (ed.root == null) toast('Escolha a nota'); $('#ed-build').innerHTML = edBuildHTML(); break;
+    case 'b-bass': ed.bass = v || null; $('#ed-build').innerHTML = edBuildHTML(); break;
+  }
+}
+['select', 'keyup', 'click', 'focus', 'touchend', 'mouseup'].forEach(function (ev) {
+  document.addEventListener(ev, function (e) {
+    if (e.target && e.target.id === 'd-chart') { edTrack(); setTimeout(edTrack, 0); }
+  }, true);
+});
+document.addEventListener('selectionchange', edTrack);
+/* no computador, não tira o foco da cifra ao clicar nos botões */
+document.addEventListener('mousedown', function (e) {
+  if (e.target.closest && e.target.closest('.edp .eb')) e.preventDefault();
+});
+
 /* ---------- Render e eventos ---------- */
 function render() {
   var app = $('#app');
@@ -892,6 +1113,7 @@ function act(a, id, t) {
   var set;
   switch (a) {
     case 'tab': ui.tab = id; render(); break;
+    case 'ed': edAction(t.getAttribute('data-k'), t.getAttribute('data-v')); break;
     case 'imp-open': imp.open = true; imp.msg = ''; imp.err = false; render(); setTimeout(function () { var el = $('#imp-url'); if (el && !imp.url) el.focus(); }, 50); break;
     case 'imp-close': imp.open = false; imp.busy = false; render(); break;
     case 'imp-link': if (!imp.busy) importLink(); break;
@@ -1006,6 +1228,8 @@ document.addEventListener('input', function (e) {
   else if (f.indexOf('d-') === 0 && ui.draft) {
     var k = f.slice(2);
     ui.draft[k] = k === 'dur' ? parseDur(v) : v;
+    if (k === 'key' && $('#ed-right')) $('#ed-right').innerHTML = edRightHTML();
+    if (k === 'chart') { ed.undo = []; edTrack(); var u = $('#ed-used'); if (u) u.innerHTML = edUsedHTML(edUsedChords()); }
   }
 });
 document.addEventListener('change', function (e) {
