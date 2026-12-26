@@ -31,7 +31,8 @@ jobs:
         run: |
           IPAD=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS-18")) | .value[] | select(.name | startswith("iPad (10th"))][0].udid')
           echo "IPAD=$IPAD" >> "$GITHUB_ENV"
-          set -o pipefail
+          mkdir -p build/fotos
+          export TEST_RUNNER_FOTOS="$PWD/build/fotos"
           xcodebuild test -project Palco.xcodeproj -scheme Palco -destination "id=$IPAD" \
             -derivedDataPath build/teste CODE_SIGNING_ALLOWED=NO
 
@@ -41,12 +42,13 @@ jobs:
           xcrun simctl install "$IPAD" build/teste/Build/Products/Debug-iphonesimulator/Palco.app
           xcrun simctl launch "$IPAD" io.github.limaelton.palco
           sleep 8
-          xcrun simctl io "$IPAD" screenshot build/palco-ipad.png
+          xcrun simctl io "$IPAD" screenshot build/fotos/palco-ipad.png
 
       - uses: actions/upload-artifact@v5
+        if: always()
         with:
-          name: Foto
-          path: ios/build/palco-ipad.png
+          name: Fotos
+          path: ios/build/fotos
 
   instalador:
     # Intel: a fila dos Macs arm64 do GitHub cancela o trabalho após 15 minutos quando está cheia.

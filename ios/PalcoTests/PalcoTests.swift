@@ -76,6 +76,35 @@ final class PalcoTests: XCTestCase {
         }
     }
 
+    /// Com o iPad deitado, a música abre em duas colunas e cabe na tela.
+    func testPalcoDeitadoEmDuasColunas() async throws {
+        let antes = try await js("localStorage.getItem('palco.v1')") as? String
+        let parte = (1...8).map { "{comment: Parte \($0)}\nAm        F         C         G7\nLinha de letra para conferir a tela \($0)" }.joined(separator: "\n\n")
+        let musica: [String: Any] = ["id": "t2", "title": "Canção deitada", "artist": "Teste", "key": "Am", "bpm": 90, "dur": 0, "notes": "", "chart": parte, "shift": 0, "scene": ""]
+        let dados = String(decoding: try JSONSerialization.data(withJSONObject: ["songs": [musica], "sets": [], "seeded": true] as [String: Any]), as: UTF8.self)
+        _ = try await webView.callAsyncJavaScript("localStorage.setItem('palco.v1', v); window.antiga = true; location.reload(); return true;", arguments: ["v": dados], contentWorld: .page)
+        try await esperar("!window.antiga && document.readyState === 'complete' && !!document.querySelector('[data-a=play-song]')")
+
+        let cena = try XCTUnwrap(webView.window?.windowScene)
+        if #available(iOS 16.0, *) { cena.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
+        try await esperar("innerWidth > innerHeight")
+        _ = try await js("document.querySelector('[data-a=play-song]').click(); true")
+        try await esperar("!!document.querySelector('.stbody.cols #stchart')")
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+
+        let foto = try await webView.takeSnapshot(configuration: nil)
+        if let pasta = ProcessInfo.processInfo.environment["FOTOS"], let png = foto.pngData() {
+            try png.write(to: URL(fileURLWithPath: pasta).appendingPathComponent("palco-deitado.png"))
+        }
+        let colunas = try await js("new Set(Array.from(document.querySelectorAll('#stchart .ln, #stchart .pr')).map(function (l) { return Math.round(l.getBoundingClientRect().left / 100); }).filter(function (x) { return x < Math.floor(innerWidth / 100); })).size") as? Int
+        XCTAssertEqual(colunas, 2)
+
+        if #available(iOS 16.0, *) { cena.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
+        if let antes = antes {
+            _ = try await webView.callAsyncJavaScript("localStorage.setItem('palco.v1', v); location.reload(); return true;", arguments: ["v": antes], contentWorld: .page)
+        }
+    }
+
     func testArquivoIlegivelNaoEhApagado() throws {
         let pasta = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: pasta, withIntermediateDirectories: true)
