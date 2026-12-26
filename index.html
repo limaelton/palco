@@ -83,11 +83,23 @@ pre.ex{font-family:var(--mono);font-size:13px;white-space:pre-wrap;color:var(--m
 
 /* Modo palco */
 .stage{position:fixed;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;background:var(--stage);z-index:30}
-.stbar{background:var(--panel);border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top) + 8px) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:8px}
+.stage{-webkit-user-select:none;user-select:none;touch-action:manipulation}
+.stinfo{position:relative;display:flex;align-items:center;gap:14px;min-height:44px;padding:calc(env(safe-area-inset-top) + 6px) max(16px,env(safe-area-inset-right)) 4px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line);color:var(--muted);font-size:14px;cursor:pointer}
+#sttxt{flex:1;min-width:0;display:flex;align-items:center;gap:14px;white-space:nowrap}
+#sttxt .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#sttxt .tt b{color:var(--text);font-size:17px}
+#sttxt .k{color:var(--accent);font-weight:700;font-size:16px}
+/* Metrônomo: animação só de opacidade, sem JavaScript por batida */
+.beat{flex:none;width:30px;height:30px;border-radius:50%;border:0;padding:0;background:var(--accent);display:none}
+.beatline{position:absolute;left:0;right:0;bottom:-1px;height:5px;background:var(--accent);display:none;pointer-events:none}
+.beating .beat,.beating .beatline{display:block;animation:beat 1s linear infinite;animation-duration:var(--beat)}
+@keyframes beat{0%,12%{opacity:1}55%,100%{opacity:.08}}
+.stbar{position:absolute;left:0;right:0;bottom:0;z-index:2;background:var(--panel);border-top:1px solid var(--line);padding:10px max(12px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 10px) max(12px,env(safe-area-inset-left));transition:transform .2s,visibility .2s}
+.stbar.off{transform:translateY(100%);visibility:hidden}
 .stbar .row{flex-wrap:wrap}
-.sttitle{flex:1;min-width:140px}
-.sttitle b{display:block;font-size:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sttitle span{color:var(--muted);font-size:13px}
+.stlist{position:absolute;z-index:3}
+.stlist .item.cur{border-color:var(--accent);background:var(--panel2)}
+.stlist .brkl{color:var(--accent);font-weight:700;font-size:14px;letter-spacing:.08em;text-transform:uppercase;padding:4px 14px}
 .grp{display:flex;align-items:center;gap:6px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:3px}
 .grp .val{min-width:64px;text-align:center;font-size:13px;color:var(--muted);line-height:1.15}
 .grp .val b{color:var(--accent);font-size:16px;display:block}
@@ -96,6 +108,10 @@ pre.ex{font-family:var(--mono);font-size:13px;white-space:pre-wrap;color:var(--m
 .stnote{padding:8px max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));background:#241c0e;color:#f6dca8;font-size:15px;white-space:pre-wrap;border-bottom:1px solid #4a3714}
 .stnote:empty{display:none}
 .stbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px max(22px,env(safe-area-inset-right)) 55vh max(22px,env(safe-area-inset-left))}
+.stbody{cursor:pointer}
+.stbody.cols{overflow:hidden;padding-top:12px;padding-bottom:12px}
+.cols #stchart{column-count:2;column-gap:44px;column-fill:auto;transition:transform .25s}
+.cols .ln,.cols .pr,.cols .nextup{break-inside:avoid}
 .ln{white-space:pre-wrap;line-height:1.5;min-height:1.1em;word-break:break-word}
 .ln.blank{min-height:.8em}
 .ln.mono{font-family:var(--mono);font-size:.9em;white-space:pre;overflow-x:auto}
@@ -158,7 +174,7 @@ pre.ex{font-family:var(--mono);font-size:13px;white-space:pre-wrap;color:var(--m
 var KEY = 'palco.v1', PKEY = 'palco.prefs.v1';
 var memOnly = false;
 var state = { songs: [], sets: [], seeded: false };
-var prefs = { fs: 26, speed: 3, midiOn: false, midiOut: '', midiCh: 16, proxy: '', chordsOnly: true, edKbd: false };
+var prefs = { fs: 26, speed: 3, midiOn: false, midiOut: '', midiCh: 16, proxy: '', chordsOnly: true, edKbd: false, metro: true, cols: true };
 var ui = { tab: 'songs', view: 'home', q: '', draft: null, setId: null, stage: null, confirm: null, pick: false, pq: '', returnTo: null };
 
 function load() {
@@ -482,25 +498,62 @@ function cpLine(raw, shift, flat) {
   });
   return '<div class="ln cp">' + h + '</div>';
 }
-function renderChart(song, shift) {
+var DIRECTIVE_RE = /^\s*\{\s*([A-Za-z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/;
+/* Quebra acordes e letra no mesmo ponto, para o acorde continuar sobre a sílaba. n = 0: não quebra. */
+function wrapPair(ch, ly, n) {
+  var out = [];
+  function gap(s, p, re) { return p >= s.length || re.test(s.charAt(p - 1)) || re.test(s.charAt(p)); }
+  ch = ch.replace(/\s+$/, ''); ly = ly.replace(/\s+$/, '');
+  while (n && Math.max(ch.length, ly.length) > n) {
+    var p, cut = 0, alt = 0;
+    for (p = n; p > n / 2 && !cut; p--) {
+      if (!gap(ch, p, /[\s|]/)) continue;
+      if (!alt) alt = p;
+      if (gap(ly, p, /\s/)) cut = p;
+    }
+    p = cut || alt || n;
+    out.push([ch.slice(0, p), ly.slice(0, p)]);
+    ch = ch.slice(p); ly = ly.slice(p);
+    var a = ch.trim() ? ch.search(/\S/) : Infinity, b = ly.trim() ? ly.search(/\S/) : Infinity, k = Math.min(a, b);
+    if (k === Infinity) return out;
+    ch = ch.slice(k); ly = ly.slice(k);
+  }
+  out.push([ch, ly]);
+  return out;
+}
+/* fit: letras que cabem por linha no modo de duas colunas; sem ele, as linhas ficam inteiras. */
+function renderChart(song, shift, fit) {
   var text = String(song.chart || '').replace(/\r/g, '');
   var lines = text.split('\n'), flat = useFlat(song, shift), out = '', inCh = false;
   var proMode = lines.some(hasChordMarker);
   var cls = proMode ? 'ln' : 'ln mono';
-  lines.forEach(function (raw) {
-    var d = /^\s*\{\s*([A-Za-z_]+)\s*(?::\s*(.*?))?\s*\}\s*$/.exec(raw);
+  /* held: rótulo ou linha de acordes que não pode se separar da linha seguinte */
+  var held = '';
+  function flush() { out += held; held = ''; }
+  function put(h) { out += held ? '<div class="pr">' + held + h + '</div>' : h; held = ''; }
+  function chl(l) { return '<div class="ln mono chl">' + esc(l) + '</div>'; }
+  for (var i = 0; i < lines.length; i++) {
+    var raw = lines[i], d = DIRECTIVE_RE.exec(raw), n = fit ? (inCh ? fit.chorus : fit.line) : 0;
     if (d) {
       var c = d[1].toLowerCase(), v = d[2] || '';
-      if (c === 'c' || c === 'comment' || c === 'ci' || c === 'comment_italic') out += '<div><span class="cm">' + esc(v) + '</span></div>';
-      else if (c === 'soc' || c === 'start_of_chorus') { if (!inCh) { out += '<div class="chorus">'; inCh = true; } if (v) out += '<div><span class="cm">' + esc(v) + '</span></div>'; }
-      else if (c === 'eoc' || c === 'end_of_chorus') { if (inCh) { out += '</div>'; inCh = false; } }
-      return;
+      if (c === 'c' || c === 'comment' || c === 'ci' || c === 'comment_italic') held += '<div><span class="cm">' + esc(v) + '</span></div>';
+      else if (c === 'soc' || c === 'start_of_chorus') { if (!inCh) { flush(); out += '<div class="chorus">'; inCh = true; } if (v) held += '<div><span class="cm">' + esc(v) + '</span></div>'; }
+      else if (c === 'eoc' || c === 'end_of_chorus') { if (inCh) { flush(); out += '</div>'; inCh = false; } }
+      continue;
     }
-    if (hasChordMarker(raw)) out += cpLine(raw, shift, flat);
-    else if (isChordLine(raw)) out += '<div class="ln mono chl">' + esc(shift ? shiftChordLine(raw, shift, flat) : raw) + '</div>';
-    else if (!raw.trim()) out += '<div class="ln blank"></div>';
-    else out += '<div class="' + cls + '">' + esc(raw) + '</div>';
-  });
+    if (hasChordMarker(raw)) put(cpLine(raw, shift, flat));
+    else if (isChordLine(raw)) {
+      var ch = shift ? shiftChordLine(raw, shift, flat) : raw, nx = lines[i + 1];
+      var lyric = nx != null && nx.trim() && !DIRECTIVE_RE.test(nx) && !hasChordMarker(nx) && !isChordLine(nx) && !isTabLine(nx);
+      if (!lyric) wrapPair(ch, '', n).forEach(function (p) { put(chl(p[0])); });
+      else if (proMode || !n) held += chl(ch);
+      else { wrapPair(ch, nx, n).forEach(function (p) { held += chl(p[0]); put('<div class="' + cls + '">' + esc(p[1]) + '</div>'); }); i++; }
+    }
+    else if (!raw.trim()) { flush(); out += '<div class="ln blank"></div>'; }
+    else if (n && !proMode && !isTabLine(raw)) wrapPair('', raw, n).forEach(function (p) { put('<div class="' + cls + '">' + esc(p[1]) + '</div>'); });
+    else put('<div class="' + cls + '">' + esc(raw) + '</div>');
+  }
+  flush();
   if (inCh) out += '</div>';
   return out + '<div class="endmark">fim</div>';
 }
@@ -830,7 +883,7 @@ function backupHTML() {
     '<textarea class="in" id="bkpaste" data-f="bkpaste" placeholder="Cole aqui o backup copiado"></textarea>' +
     '<div class="row" style="margin-top:10px"><button class="btn" data-a="bk-paste">Restaurar do texto</button></div>' +
     '<details><summary>Importar cifras de arquivos</summary><p class="note">Em “Importar arquivo” você pode escolher arquivos .txt, .pro, .cho ou .crd (ChordPro). Cada arquivo vira uma música. Arquivos .json são backups e são mesclados com o que você já tem.</p></details>' +
-    '<p class="note">' + state.songs.length + ' músicas · ' + state.sets.length + ' setlists · Palco versão 7</p>';
+    '<p class="note">' + state.songs.length + ' músicas · ' + state.sets.length + ' setlists · Palco versão 9</p>';
 }
 
 function songEditHTML() {
@@ -888,7 +941,8 @@ function setEditHTML() {
 }
 
 /* ---------- Modo palco ---------- */
-var scrollOn = false, raf = 0, lastTs = 0, acc = 0, wake = null;
+var scrollOn = false, raf = 0, lastTs = 0, acc = 0, wake = null, barT = 0;
+var cols = { on: false, pos: 0, total: 0, step: 0, h: 0 };
 
 function stageSong() {
   var st = ui.stage;
@@ -904,8 +958,12 @@ function stageCount() {
   return ui.stage.setId ? setSeq(getSet(ui.stage.setId)).length : 0;
 }
 function stageShell() {
-  return '<div class="stage"><div class="stbar" id="stbar"></div><div class="stnote" id="stnote"></div><div class="stbody" id="stbody"><div id="stchart"></div></div></div>';
+  return '<div class="stage"><div class="stinfo" id="stinfo"><button class="beat" data-a="beat-sync" aria-label="Metrônomo: tocar para acertar o tempo"></button><div id="sttxt"></div><div class="beatline"></div></div>' +
+    '<div class="stnote" id="stnote"></div><div class="stbody" id="stbody"><div id="stchart"></div></div><div class="stbar" id="stbar"></div><div id="stlist"></div></div>';
 }
+function songSpeed(s) { return Math.max(1, Math.min(10, parseInt(s.speed, 10) || prefs.speed)); }
+function songBpm(s) { var b = parseInt(s.bpm, 10) || 0; return b >= 20 && b <= 400 ? b : 0; }
+function canCols() { return window.innerWidth > window.innerHeight && window.innerWidth >= 900 && window.innerHeight >= 600; }
 function refreshStage() {
   var s = stageSong();
   if (!s) { exitStage(); return; }
@@ -913,17 +971,94 @@ function refreshStage() {
   if (midi.out && s.id !== midi.lastId) { midi.lastId = s.id; if (parseScene(s.scene)) sendScene(s.scene, true); }
   var scn = parseScene(s.scene) ? '<button class="btn sm' + (midi.out ? ' on' : '') + '" data-a="scene-send" aria-label="Reenviar cena ao teclado">Cena ' + esc(sceneLabel(s.scene)) + '</button>' : '';
   var tomTxt = kn ? 'Tom <b>' + esc(kn) + '</b>' + (shift ? '<span style="display:block;font-size:11px">orig. ' + esc(s.key) + '</span>' : '') : 'Transpor <b>' + (shift > 0 ? '+' + shift : shift) + '</b>';
-  var bar = '<div class="row"><button class="btn" data-a="exit">‹ Sair</button><div class="sttitle"><b>' + esc(s.title) + '</b><span>' + [s.artist, s.bpm ? s.bpm + ' BPM' : ''].filter(Boolean).map(esc).join(' · ') + '</span></div>' +
-    '<div class="grp"><button class="ic" data-a="tr" data-i="-1" aria-label="Descer um semitom">−</button><span class="val">' + tomTxt + '</span><button class="ic" data-a="tr" data-i="1" aria-label="Subir um semitom">+</button></div></div>' +
-    '<div class="row"><div class="grp"><button class="ic" data-a="fs" data-i="-2" aria-label="Diminuir fonte">A−</button><span class="val">' + prefs.fs + '</span><button class="ic" data-a="fs" data-i="2" aria-label="Aumentar fonte">A+</button></div>' +
-    '<div class="grp"><button class="ic' + (scrollOn ? ' on' : '') + '" data-a="scroll" aria-label="Rolagem automática">' + (scrollOn ? '❚❚' : '▶') + '</button><button class="ic" data-a="sp" data-i="-1" aria-label="Mais lento">−</button><span class="val">Rolagem <b>' + prefs.speed + '</b></span><button class="ic" data-a="sp" data-i="1" aria-label="Mais rápido">+</button></div>' +
-    (cnt ? '<div class="grp"><button class="ic" data-a="nav" data-i="-1" aria-label="Música anterior">◀</button><span class="val">Música <b>' + (ui.stage.idx + 1) + '/' + cnt + '</b></span><button class="ic" data-a="nav" data-i="1" aria-label="Próxima música">▶</button></div>' : '') +
+  var bar = '<div class="row"><button class="btn" data-a="exit">‹ Sair</button>' +
+    '<div class="grp"><button class="ic' + (scrollOn ? ' on' : '') + '" data-a="scroll" aria-label="Rolagem automática">' + (scrollOn ? '❚❚' : '▶') + '</button><button class="ic" data-a="sp" data-i="-1" aria-label="Mais lento">−</button><span class="val">Rolagem <b>' + songSpeed(s) + '</b></span><button class="ic" data-a="sp" data-i="1" aria-label="Mais rápido">+</button></div>' +
+    (cnt ? '<div class="grp"><button class="ic" data-a="nav" data-i="-1" aria-label="Música anterior">◀</button><span class="val">Música <b>' + (ui.stage.idx + 1) + '/' + cnt + '</b></span><button class="ic" data-a="nav" data-i="1" aria-label="Próxima música">▶</button></div><button class="btn" data-a="list">☰ Lista</button>' : '') +
+    '<div class="grp"><button class="ic" data-a="tr" data-i="-1" aria-label="Descer um semitom">−</button><span class="val">' + tomTxt + '</span><button class="ic" data-a="tr" data-i="1" aria-label="Subir um semitom">+</button></div>' +
+    '<div class="grp"><button class="ic" data-a="fs" data-i="-2" aria-label="Diminuir fonte">A−</button><span class="val">' + prefs.fs + '</span><button class="ic" data-a="fs" data-i="2" aria-label="Aumentar fonte">A+</button></div>' +
+    '<button class="btn" data-a="metro">Metrônomo: ' + (prefs.metro ? 'sim' : 'não') + '</button>' +
+    (canCols() ? '<button class="btn" data-a="cols">Colunas: ' + (prefs.cols ? 2 : 1) + '</button>' : '') +
     scn + '</div>';
   $('#stbar').innerHTML = bar;
   $('#stnote').textContent = s.notes || '';
-  $('#stbody').style.fontSize = prefs.fs + 'px';
-  $('#stchart').innerHTML = renderChart(s, shift) + nextUpHTML();
+  layoutChart(s, shift);
+  $('#sttxt').innerHTML = '<span class="tt"><b>' + esc(s.title) + '</b>' + (s.artist ? ' · ' + esc(s.artist) : '') + '</span>' +
+    '<span id="stcols"></span>' + (kn ? '<span class="k">' + esc(kn) + '</span>' : '') + (songBpm(s) ? '<span>' + songBpm(s) + ' BPM</span>' : '') +
+    (cnt ? '<button class="btn sm" data-a="list" aria-label="Abrir a lista do setlist">☰ ' + (ui.stage.idx + 1) + '/' + cnt + '</button>' : '');
+  colsLabel();
+  setBeat(prefs.metro ? songBpm(s) : 0);
 }
+function layoutChart(s, shift) {
+  var el = $('#stbody'), ct = $('#stchart'), was = cols.on, oldH = ct.offsetHeight;
+  var frac = was ? cols.pos / (cols.total || 1) : (oldH ? el.scrollTop / oldH : 0), fit = null;
+  el.style.fontSize = prefs.fs + 'px';
+  cols.on = prefs.cols && canCols();
+  el.className = 'stbody' + (cols.on ? ' cols' : '');
+  if (cols.on) {
+    el.scrollTop = 0;
+    var cs = getComputedStyle(el), w = (ct.clientWidth - 44) / 2;
+    cols.step = w + 44;
+    cols.h = Math.floor(el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+    ct.innerHTML = '<span class="ln mono chl" style="overflow:visible">' + new Array(51).join('0') + '</span>';
+    var cw = ct.firstChild.getBoundingClientRect().width / 50;
+    fit = { line: Math.max(12, Math.floor(w / cw)), chorus: Math.max(12, Math.floor((w - prefs.fs * 0.8 - 3) / cw)) };
+  }
+  ct.style.height = cols.on ? cols.h + 'px' : '';
+  ct.innerHTML = renderChart(s, shift, fit) + nextUpHTML();
+  if (cols.on) {
+    cols.total = Math.max(1, Math.round((ct.scrollWidth + 44) / cols.step));
+    colsGo(Math.floor(frac * cols.total + 0.01));
+  } else {
+    ct.style.transform = '';
+    if (was) el.scrollTop = frac * ct.offsetHeight;
+  }
+}
+/* Duas colunas: a música vira colunas da altura da tela, lado a lado; pos é a coluna que está à esquerda. */
+function colsMax() { return Math.max(0, cols.total - 2); }
+function colsGo(p) {
+  cols.pos = Math.max(0, Math.min(colsMax(), p)); acc = 0;
+  $('#stchart').style.transform = cols.pos ? 'translateX(' + (-cols.pos * cols.step) + 'px)' : '';
+  colsLabel();
+}
+function colsLabel() {
+  var l = $('#stcols');
+  if (l) l.textContent = cols.on && cols.total > 2 ? 'Colunas ' + (cols.pos + 1) + '–' + (cols.pos + 2) + ' de ' + cols.total : '';
+}
+/* Vira uma tela inteira; devolve false se já estava na ponta. */
+function colsTurn(dir) {
+  if (dir > 0 ? cols.pos >= colsMax() : cols.pos <= 0) return false;
+  colsGo(cols.pos + dir * 2); return true;
+}
+function setBeat(bpm, restart) {
+  var el = $('#stinfo'), v = bpm ? (60 / bpm) + 's' : '';
+  if (!restart && el.getAttribute('data-beat') === v) return;
+  el.setAttribute('data-beat', v);
+  el.className = 'stinfo'; void el.offsetWidth;
+  if (bpm) { el.style.setProperty('--beat', v); el.className = 'stinfo beating'; }
+}
+function barShow(ms) {
+  clearTimeout(barT);
+  var b = $('#stbar'); if (!b) return;
+  b.classList.remove('off');
+  barT = setTimeout(barHide, ms || 5000);
+}
+function barHide() { clearTimeout(barT); var b = $('#stbar'); if (b) b.classList.add('off'); }
+function listOpen() {
+  var st = ui.stage, set = getSet(st.setId), n = -1;
+  if (!set) return;
+  barHide();
+  $('#stlist').innerHTML = '<div class="sheet stlist" data-a="list-close"><div class="box" data-a="list-stay"><div class="row"><div class="grow t">' + esc(set.name) + '</div><button class="btn pri" data-a="list-close">Fechar</button></div><div class="scroll"><div class="list" style="margin-top:0">' +
+    set.items.map(function (it) {
+      if (it.type === 'break') return '<div class="brkl">⏸ ' + esc(it.label || 'Pausa') + '</div>';
+      var s = getSong(it.songId);
+      if (!s) return '';
+      n++;
+      return '<div class="row item' + (n === st.idx ? ' cur' : '') + '" data-a="jump" data-i="' + n + '"><span class="num">' + (n + 1) + '</span><div class="grow"><div class="t">' + esc(s.title) + '</div><div class="m">' + songMeta(s) + '</div></div></div>';
+    }).join('') + '</div></div></div></div>';
+  var cur = $('.stlist .cur');
+  if (cur) cur.scrollIntoView({ block: 'center' });
+}
+function listClose() { var l = $('#stlist'); if (l) l.innerHTML = ''; }
 function nextUpHTML() {
   var st = ui.stage;
   if (!st || !st.setId) return '';
@@ -945,10 +1080,14 @@ function stopScroll() { scrollOn = false; cancelAnimationFrame(raf); lastTs = 0;
 function tick(ts) {
   if (!scrollOn) return;
   if (!lastTs) lastTs = ts;
-  acc += (ts - lastTs) / 1000 * prefs.speed * 9;
+  acc += (ts - lastTs) / 1000 * songSpeed(stageSong()) * 9;
   lastTs = ts;
   var el = $('#stbody');
-  if (el) {
+  if (cols.on) {
+    /* passa uma coluna no tempo em que a rolagem normal andaria a mesma altura */
+    if (acc >= cols.h) colsGo(cols.pos + 1);
+    if (cols.pos >= colsMax()) { scrollOn = false; refreshStage(); return; }
+  } else if (el) {
     var px = Math.floor(acc);
     if (px >= 1) { el.scrollTop += px; acc -= px; }
     if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) { scrollOn = false; refreshStage(); return; }
@@ -959,23 +1098,25 @@ function startScroll() { scrollOn = true; lastTs = 0; acc = 0; raf = requestAnim
 function openStage(st) {
   ui.returnTo = { view: ui.view, tab: ui.tab };
   ui.stage = st; ui.view = 'stage';
+  cols.on = false; cols.pos = 0;
   render();
+  barShow();
   try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { wake = l; }, function () {}); } catch (e) {}
 }
 function exitStage() {
-  stopScroll();
+  stopScroll(); clearTimeout(barT);
   midi.lastId = null;
   try { if (wake) { wake.release(); wake = null; } } catch (e) {}
   var r = ui.returnTo || { view: 'home', tab: 'songs' };
   ui.stage = null; ui.view = r.view; ui.tab = r.tab;
   render();
 }
-function gotoSong(delta) {
+function gotoSong(delta) { jumpTo(ui.stage.idx + delta); }
+function jumpTo(i) {
   var st = ui.stage, cnt = stageCount();
   if (!cnt) return;
-  var i = st.idx + delta;
   if (i < 0 || i >= cnt) { toast(i < 0 ? 'Primeira música' : 'Fim do setlist'); return; }
-  st.idx = i; stopScroll();
+  st.idx = i; stopScroll(); cols.pos = 0;
   refreshStage();
   $('#stbody').scrollTop = 0;
 }
@@ -1179,7 +1320,7 @@ function render() {
 function draftDirty() {
   var d = ui.draft;
   if (!d) return false;
-  var o = getSong(d.id), f = ['title', 'artist', 'key', 'bpm', 'dur', 'notes', 'chart', 'scene'];
+  var o = getSong(d.id), f = ['title', 'artist', 'key', 'bpm', 'dur', 'notes', 'chart', 'scene', 'speed'];
   if (!o) return f.some(function (k) { return d[k] && String(d[k]).trim() && k !== 'bpm' && k !== 'dur' || ((k === 'bpm' || k === 'dur') && +d[k]); });
   return f.some(function (k) { return String(d[k] == null ? '' : d[k]) !== String(o[k] == null ? '' : o[k]); });
 }
@@ -1263,8 +1404,25 @@ function act(a, id, t) {
       if (!ui.stage.draft) save();
       refreshStage(); break;
     case 'fs': prefs.fs = Math.max(14, Math.min(64, prefs.fs + i)); savePrefs(); refreshStage(); break;
-    case 'sp': prefs.speed = Math.max(1, Math.min(10, prefs.speed + i)); savePrefs(); refreshStage(); break;
-    case 'scroll': if (scrollOn) stopScroll(); else startScroll(); refreshStage(); break;
+    case 'sp': 
+      var s2 = stageSong(); s2.speed = Math.max(1, Math.min(10, songSpeed(s2) + i));
+      if (!ui.stage.draft) save();
+      refreshStage(); break;
+    case 'scroll':
+      if (scrollOn) stopScroll();
+      else if (cols.on && cols.pos >= colsMax()) toast(cols.total > 2 ? 'Já está no fim da música' : 'A música inteira já está na tela');
+      else startScroll();
+      refreshStage(); break;
+    case 'list': listOpen(); break;
+    case 'list-close': listClose(); break;
+    case 'list-stay': break;
+    case 'jump': listClose(); if (i !== ui.stage.idx) jumpTo(i); break;
+    case 'metro':
+      prefs.metro = !prefs.metro; savePrefs(); refreshStage();
+      if (prefs.metro && !songBpm(stageSong())) toast('Preencha o BPM desta música para o metrônomo piscar');
+      break;
+    case 'beat-sync': setBeat(songBpm(stageSong()), true); break;
+    case 'cols': prefs.cols = !prefs.cols; savePrefs(); refreshStage(); break;
     case 'nav': gotoSong(i); break;
     case 'scene-send': sendScene(stageSong().scene); break;
     /* teclado */
@@ -1288,8 +1446,11 @@ function backupText() { return JSON.stringify({ app: 'palco', version: 1, songs:
 
 document.addEventListener('click', function (e) {
   var t = e.target.closest ? e.target.closest('[data-a]') : null;
-  if (!t) return;
+  var bar = ui.stage && e.target.closest('#stbar');
+  /* No palco, um toque na cifra mostra ou esconde os botões */
+  if (!t) { if (ui.stage && !bar && e.target.closest('.stage')) { if ($('#stbar').classList.contains('off')) barShow(); else barHide(); } return; }
   act(t.getAttribute('data-a'), t.getAttribute('data-id'), t);
+  if (bar && ui.stage && !$('#stlist').innerHTML) barShow(scrollOn ? 2500 : 5000);
 });
 document.addEventListener('input', function (e) {
   var t = e.target, f = t.getAttribute && t.getAttribute('data-f');
@@ -1335,32 +1496,44 @@ document.addEventListener('keydown', function (e) {
   if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return;
   var k = e.key, el = $('#stbody');
   if (!el) return;
+  if ($('#stlist').innerHTML) { listClose(); if (k === 'Escape') { e.preventDefault(); return; } }
   var page = Math.max(80, el.clientHeight * 0.7);
   var atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - el.clientHeight * 0.55 - 4;
   var atTop = el.scrollTop <= 2;
+  if (cols.on) { atEnd = cols.pos >= colsMax(); atTop = cols.pos <= 0; }
   if (k === 'PageDown' || k === 'ArrowDown' || k === ' ' || k === 'Spacebar') {
     e.preventDefault(); if (scrollOn) { stopScroll(); refreshStage(); }
-    if (atEnd) gotoSong(1); else el.scrollTop += page;
+    if (atEnd) gotoSong(1); else if (cols.on) colsTurn(1); else el.scrollTop += page;
   } else if (k === 'PageUp' || k === 'ArrowUp') {
     e.preventDefault(); if (scrollOn) { stopScroll(); refreshStage(); }
-    if (atTop) gotoSong(-1); else el.scrollTop -= page;
+    if (atTop) gotoSong(-1); else if (cols.on) colsTurn(-1); else el.scrollTop -= page;
   } else if (k === 'ArrowRight') { e.preventDefault(); gotoSong(1); }
   else if (k === 'ArrowLeft') { e.preventDefault(); gotoSong(-1); }
   else if (k === 'Escape') { e.preventDefault(); exitStage(); }
 });
 
-/* Deslizar para trocar de música no palco; tocar na tela pausa a rolagem */
+/* Deslizar para o lado troca de música; em duas colunas, vira a tela antes de trocar.
+   Arrastar a cifra pausa a rolagem; um toque simples só mostra os botões. */
 var tx = 0, ty = 0;
 document.addEventListener('touchstart', function (e) {
   if (!ui.stage || !e.target.closest || !e.target.closest('#stbody')) return;
   tx = e.touches[0].clientX; ty = e.touches[0].clientY;
-  if (scrollOn) { stopScroll(); refreshStage(); }
+}, { passive: true });
+document.addEventListener('touchmove', function (e) {
+  if (!scrollOn || cols.on || !e.target.closest || !e.target.closest('#stbody')) return;
+  if (Math.abs(e.touches[0].clientX - tx) + Math.abs(e.touches[0].clientY - ty) > 12) { stopScroll(); refreshStage(); }
 }, { passive: true });
 document.addEventListener('touchend', function (e) {
   if (!ui.stage || !e.target.closest || !e.target.closest('#stbody')) return;
   var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
-  if (Math.abs(dx) > 110 && Math.abs(dy) < 50) gotoSong(dx < 0 ? 1 : -1);
+  if (Math.abs(dx) > 110 && Math.abs(dy) < 50) { if (!cols.on || !colsTurn(dx < 0 ? 1 : -1)) gotoSong(dx < 0 ? 1 : -1); }
+  else if (cols.on && Math.abs(dy) > 60 && Math.abs(dx) < 50) colsTurn(dy < 0 ? 1 : -1);
 }, { passive: true });
+var rsT = 0;
+window.addEventListener('resize', function () {
+  clearTimeout(rsT);
+  rsT = setTimeout(function () { if (ui.view === 'stage' && ui.stage) refreshStage(); }, 120);
+});
 
 /* ---------- Início ---------- */
 load();
