@@ -8,6 +8,10 @@ on:
     paths: ['ios/**', 'index.html', '.github/workflows/ipad.yml']
   workflow_dispatch:
 
+concurrency:
+  group: ipad-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
