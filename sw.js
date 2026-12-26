@@ -1,4 +1,4 @@
-var CACHE = 'palco-v7';
+var CACHE = 'palco-v8';
 var FILES = ['./', 'index.html', 'manifest.json', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
