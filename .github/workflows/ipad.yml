@@ -13,7 +13,8 @@ permissions:
 
 jobs:
   compilar:
-    runs-on: macos-15
+    # Intel: a fila dos Macs arm64 do GitHub cancela o trabalho após 15 minutos quando está cheia.
+    runs-on: macos-15-intel
     timeout-minutes: 40
     defaults:
       run:
