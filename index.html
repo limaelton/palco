@@ -1327,7 +1327,7 @@ document.addEventListener('input', function (e) {
   else if (f === 'pf-proxy') { prefs.proxy = v.trim(); savePrefs(); }
   else if (f === 'midi-out') { prefs.midiOut = v; savePrefs(); midiPick(); }
   else if (f === 'midi-test') midi.test = v;
-  else if (f === 'midi-pad') { prefs.midiPad = parseInt(v, 10) || 0; savePrefs(); if (midiPad() && !midi.sysex) midiConnect(true); }
+  else if (f === 'midi-pad') { prefs.midiPad = parseInt(v, 10) || 0; savePrefs(); if (midiPad() && !midi.sysex) midiConnect(true); else render(); }
   else if (f === 'midi-notech') midi.noteCh = parseInt(v, 10) || 1;
   else if (f === 'midi-ch') { prefs.midiCh = parseInt(v, 10) || 16; savePrefs(); }
   else if (f === 's-name') { getSet(ui.setId).name = v; save(); }
