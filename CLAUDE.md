@@ -6,7 +6,7 @@ App de cifras e setlists para tocar ao vivo, usado num iPad de 5ª geração (iP
 - `index.html`: o app inteiro (CSS e JavaScript ES5 inline, sem dependências nem etapa de build). Não carregar nada da internet, porque no show não há conexão. A única exceção é importar cifra de site.
 - `sw.js`: guarda o app para abrir offline. `manifest.json` e `icon-*.png`: instalação na tela de início.
 - `testes/palco.test.js`: testes no Chromium com um teclado MIDI simulado.
-- `ios/` e `.github/workflows/ipad.yml`: aplicativo nativo de iPad. Estão no PR 4 até ele ser incorporado à `main`.
+- Aplicativo nativo de iPad: não está na main. Ficou no PR 4, fechado sem juntar.
 
 ## Testar
 `node --test testes/palco.test.js` (precisa do pacote `playwright` com Chromium; se ele for global, use `NODE_PATH=$(npm root -g)`).
@@ -32,11 +32,7 @@ O teste não substitui o iPad com o Fantom: Safari, Web MIDI Browser e o teclado
 - Metrônomo: animação CSS só de opacidade, para ser leve no iPad antigo.
 - Duas colunas (`cols`): só com o iPad deitado. A cifra vira colunas da altura da tela e a rolagem automática passa uma coluna por vez. `wrapPair()` quebra acordes e letra no mesmo ponto.
 
-## Aplicativo de iPad
-- Leva o `index.html` da raiz dentro dele; mudança no site só chega ao iPad com um novo aplicativo. O MIDI passa por `window.PalcoNativo`.
-- Não mudar o Bundle ID `io.github.limaelton.palco`, senão as músicas não passam para a atualização.
-
-## Pendente
-- Juntar o PR 4 (aplicativo) com a versão 9; os dois mexem no número da versão.
-- Gerar o aplicativo e escolher como instalar: Apple ID grátis (expira em 7 dias) ou conta paga de desenvolvedor.
-- Conferir no iPad: a versão 9 com o Fantom, e se o Web MIDI Browser abre o Palco em modo avião.
+## Uso offline e aplicativo de iPad
+- Decisão do usuário: usar o Palco offline pelo Web MIDI Browser, sem conta de desenvolvedor da Apple e sem aplicativo próprio.
+- Conferido no iPad em 26/12/2026: a versão 9 abriu em modo avião no Web MIDI Browser e trocou a cena do Fantom. Mudanças no sw.js pedem repetir esse teste.
+- O aplicativo nativo ficou no PR 4, fechado sem juntar (branch claude/project-thread-8wu86f). Se for retomado, não mudar o Bundle ID io.github.limaelton.palco, senão as músicas não passam para a atualização.
