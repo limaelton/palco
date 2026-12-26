@@ -40,6 +40,18 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+    postBuildScripts:
+      # O iOS só deixa criar o teclado virtual dos testes em aplicativo com o modo "audio".
+      # O aplicativo entregue (Release) não precisa dele: só usa portas que já existem.
+      - name: Liberar teclado virtual nos testes
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        script: |
+          [ "$CONFIGURATION" = Debug ] || exit 0
+          PLIST="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$PLIST" >/dev/null 2>&1 && exit 0
+          /usr/libexec/PlistBuddy -c 'Add :UIBackgroundModes array' -c 'Add :UIBackgroundModes:0 string audio' "$PLIST"
     settings:
       base:
         # Não mudar: é o que faz uma atualização manter as músicas já guardadas.

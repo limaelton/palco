@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  compilar:
+  testar:
     # Intel: a fila dos Macs arm64 do GitHub cancela o trabalho após 15 minutos quando está cheia.
     runs-on: macos-15-intel
     timeout-minutes: 40
@@ -20,7 +20,7 @@ jobs:
       run:
         working-directory: ios
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Gerar o projeto do Xcode
         run: |
@@ -43,6 +43,26 @@ jobs:
           sleep 8
           xcrun simctl io "$IPAD" screenshot build/palco-ipad.png
 
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Foto
+          path: ios/build/palco-ipad.png
+
+  instalador:
+    # Intel: a fila dos Macs arm64 do GitHub cancela o trabalho após 15 minutos quando está cheia.
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Gerar o projeto do Xcode
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+
       # Sem assinatura: quem instala (Sideloadly, AltStore) assina com a conta Apple do dono do iPad.
       - name: Montar o arquivo de instalação
         run: |
@@ -53,9 +73,7 @@ jobs:
           cp -R build/ipad/Build/Products/Release-iphoneos/Palco.app build/Payload/
           cd build && zip -qry Palco.ipa Payload
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: Palco-iPad
-          path: |
-            ios/build/Palco.ipa
-            ios/build/palco-ipad.png
+          path: ios/build/Palco.ipa
