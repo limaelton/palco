@@ -28,8 +28,10 @@ jobs:
 
       - name: Gerar o projeto do Xcode
         run: |
-          which xcodegen || brew install xcodegen
-          xcodegen generate
+          curl -fsSLo "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       - name: Testar no simulador de iPad
         run: |
@@ -66,8 +68,10 @@ jobs:
 
       - name: Gerar o projeto do Xcode
         run: |
-          which xcodegen || brew install xcodegen
-          xcodegen generate
+          curl -fsSLo "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       # Sem assinatura: quem instala (Sideloadly, AltStore) assina com a conta Apple do dono do iPad.
       - name: Montar o arquivo de instalação
@@ -83,3 +87,23 @@ jobs:
         with:
           name: Palco-iPad
           path: ios/build/Palco.ipa
+
+  # Rascunho de release: só o dono do repositório vê, até publicar.
+  entregar:
+    needs: [testar, instalador]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          merge-multiple: true
+          path: entrega
+      - name: Guardar o aplicativo num rascunho de release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ipad-${{ github.run_number }}" entrega/* --repo "${{ github.repository }}" --draft \
+            --target "${{ github.event.pull_request.head.sha || github.sha }}" \
+            --title "Palco para iPad, compilação ${{ github.run_number }}" \
+            --notes "Palco.ipa sem assinatura e as fotos do teste no simulador."
