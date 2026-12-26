@@ -158,7 +158,9 @@ pre.ex{font-family:var(--mono);font-size:13px;white-space:pre-wrap;color:var(--m
 var KEY = 'palco.v1', PKEY = 'palco.prefs.v1';
 var memOnly = false;
 var state = { songs: [], sets: [], seeded: false };
-var prefs = { fs: 26, speed: 3, midiOn: false, midiOut: '', midiCh: 16, proxy: '', chordsOnly: true, edKbd: false };
+/* PalcoNativo só existe no aplicativo de iPad (pasta ios/): MIDI, arquivos e dados passam por ele. */
+var nativo = window.PalcoNativo || null;
+var prefs = { fs: 26, speed: 3, midiOn: !!nativo, midiOut: '', midiCh: 16, proxy: '', chordsOnly: true, edKbd: false };
 var ui = { tab: 'songs', view: 'home', q: '', draft: null, setId: null, stage: null, confirm: null, pick: false, pq: '', returnTo: null };
 
 function load() {
@@ -238,6 +240,7 @@ function copyText(t, okMsg) {
   } catch (e) { fallback(); }
 }
 function download(name, text) {
+  if (nativo) { nativo.salvar(name, text); return; }
   try {
     var b = new Blob([text], { type: 'application/json' });
     var u = URL.createObjectURL(b);
@@ -822,7 +825,7 @@ function backupHTML() {
   return midiHTML() + '<div class="sec">Importar cifras</div><p class="note">O botão “Importar cifra de um site” busca a página por um leitor público gratuito (r.jina.ai). Se um dia ele parar, dá para colocar aqui o endereço de um serviço próprio; o link da cifra vai no fim do endereço ou no lugar de {url}.</p>' +
     '<label class="f" for="pf-proxy">Endereço próprio para buscar sites (opcional)</label>' +
     '<input class="in" id="pf-proxy" data-f="pf-proxy" type="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://meu-proxy.exemplo.workers.dev/?url=" value="' + esc(prefs.proxy || '') + '">' +
-    '<div class="sec">Backup</div><p class="note">Seus dados ficam só neste aparelho. Faça um backup de vez em quando e antes de limpar o Safari.</p>' +
+    '<div class="sec">Backup</div><p class="note">Seus dados ficam só neste aparelho. Faça um backup de vez em quando e antes de ' + (nativo ? 'apagar o aplicativo' : 'limpar o Safari') + '.</p>' +
     '<div class="row" style="flex-wrap:wrap;margin:12px 0"><button class="btn pri" data-a="bk-download">Baixar backup</button>' +
     '<button class="btn" data-a="bk-copy">Copiar backup</button>' +
     '<button class="btn" data-a="bk-file">Importar arquivo</button></div>' +
@@ -830,7 +833,7 @@ function backupHTML() {
     '<textarea class="in" id="bkpaste" data-f="bkpaste" placeholder="Cole aqui o backup copiado"></textarea>' +
     '<div class="row" style="margin-top:10px"><button class="btn" data-a="bk-paste">Restaurar do texto</button></div>' +
     '<details><summary>Importar cifras de arquivos</summary><p class="note">Em “Importar arquivo” você pode escolher arquivos .txt, .pro, .cho ou .crd (ChordPro). Cada arquivo vira uma música. Arquivos .json são backups e são mesclados com o que você já tem.</p></details>' +
-    '<p class="note">' + state.songs.length + ' músicas · ' + state.sets.length + ' setlists · Palco versão 7</p>';
+    '<p class="note">' + state.songs.length + ' músicas · ' + state.sets.length + ' setlists · Palco versão 8' + (nativo ? ' (aplicativo ' + esc(nativo.versao) + ')' : '') + '</p>';
 }
 
 function songEditHTML() {
@@ -1366,6 +1369,7 @@ document.addEventListener('touchend', function (e) {
 load();
 if (!state.seeded && !state.songs.length) seed();
 render();
+if (nativo) window.addEventListener('palco-aviso', function (e) { toast(e.detail); });
 if (prefs.midiOn) midiConnect(true);
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {}

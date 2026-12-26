@@ -1,0 +1,60 @@
+name: Aplicativo de iPad
+
+on:
+  pull_request:
+    paths: ['ios/**', 'index.html', '.github/workflows/ipad.yml']
+  push:
+    branches: [main]
+    paths: ['ios/**', 'index.html', '.github/workflows/ipad.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compilar:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gerar o projeto do Xcode
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+
+      - name: Testar no simulador de iPad
+        run: |
+          IPAD=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS-18")) | .value[] | select(.name | startswith("iPad (10th"))][0].udid')
+          echo "IPAD=$IPAD" >> "$GITHUB_ENV"
+          set -o pipefail
+          xcodebuild test -project Palco.xcodeproj -scheme Palco -destination "id=$IPAD" \
+            -derivedDataPath build/teste CODE_SIGNING_ALLOWED=NO
+
+      - name: Fotografar o aplicativo aberto
+        run: |
+          xcrun simctl bootstatus "$IPAD" -b
+          xcrun simctl install "$IPAD" build/teste/Build/Products/Debug-iphonesimulator/Palco.app
+          xcrun simctl launch "$IPAD" io.github.limaelton.palco
+          sleep 8
+          xcrun simctl io "$IPAD" screenshot build/palco-ipad.png
+
+      # Sem assinatura: quem instala (Sideloadly, AltStore) assina com a conta Apple do dono do iPad.
+      - name: Montar o arquivo de instalação
+        run: |
+          xcodebuild build -project Palco.xcodeproj -scheme Palco -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/ipad \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO
+          mkdir -p build/Payload
+          cp -R build/ipad/Build/Products/Release-iphoneos/Palco.app build/Payload/
+          cd build && zip -qry Palco.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Palco-iPad
+          path: |
+            ios/build/Palco.ipa
+            ios/build/palco-ipad.png
