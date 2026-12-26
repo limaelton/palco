@@ -250,25 +250,97 @@ function download(name, text) {
 
 /* ---------- MIDI: troca de cena no teclado (Roland FANTOM) ---------- */
 /* Cena: Bank Select MSB 85, LSB 0-3 (blocos de 128), Program Change 0-127, no canal de controle (padrão 16). */
-var midi = { access: null, out: null, err: '', lastId: null };
+var midi = { access: null, out: null, err: '', lastId: null, sig: '', test: '', noteCh: 1, log: [], alive: false, bank: {} };
 function midiSupported() { return !!navigator.requestMIDIAccess; }
 function midiOutputs() {
   var a = [];
   if (midi.access) midi.access.outputs.forEach(function (o) { a.push(o); });
   return a;
 }
+function midiInputs() {
+  var a = [];
+  if (midi.access) midi.access.inputs.forEach(function (o) { a.push(o); });
+  return a;
+}
+/* "Session 1" é a rede MIDI do próprio iPad, não um teclado: só é usada se for escolhida à mão. */
+function midiIsNetwork(o) { return /^(session|sessão|network|rede)\b/i.test(o.name || ''); }
+/* No Web MIDI Browser (iPad) o id da porta é número; o valor do <select> é sempre texto. Comparar como texto. */
 function midiPick() {
-  var outs = midiOutputs(), o = null;
-  outs.forEach(function (x) { if (!o && x.id === prefs.midiOut) o = x; });
+  var outs = midiOutputs(), o = null, want = String(prefs.midiOut);
+  outs.forEach(function (x) { if (!o && want && String(x.id) === want) o = x; });
   if (!o) outs.forEach(function (x) { if (!o && /fantom/i.test(x.name || '')) o = x; });
-  if (!o && outs.length) o = outs[0];
+  if (!o) outs.forEach(function (x) { if (!o && !midiIsNetwork(x)) o = x; });
   midi.out = o;
+}
+function midiSig() {
+  function k(o) { return o.id + ':' + o.state; }
+  return midiOutputs().map(k).join() + '|' + midiInputs().map(k).join() + '|' + (midi.out ? midi.out.id : '');
+}
+function midiListen(on) {
+  midiInputs().forEach(function (p) { p.onmidimessage = on ? function (e) { midiReceive(e.data, p.name); } : null; });
+}
+/* O navegador também avisa quando uma porta só abre (no primeiro envio); redesenhar apenas se a lista mudou. */
+function midiChanged() {
+  midiPick();
+  var sig = midiSig();
+  if (sig === midi.sig) return;
+  midi.sig = sig; midiListen(true);
+  if (ui.view === 'home' && ui.tab === 'backup') render();
+}
+function midiDescribe(d) {
+  var t = d[0] & 0xF0, ch = (d[0] & 15) + 1, c = 'Canal ' + ch + ': ';
+  if (t === 0x90 && d[2]) return c + 'nota ' + d[1];
+  if (t === 0x80 || t === 0x90) return c + 'nota ' + d[1] + ' solta';
+  if (t === 0xB0) return c + (d[1] === 0 ? 'banco MSB ' : d[1] === 32 ? 'banco LSB ' : 'controle ' + d[1] + ' = ') + d[2];
+  if (t === 0xC0) {
+    var b = midi.bank[ch] || {};
+    return c + 'programa ' + (d[1] + 1) + (b[0] === 85 && b[32] < 4 ? ' (cena ' + sceneLabel(b[32] * 128 + d[1] + 1) + ')' : '');
+  }
+  return t === 0xF0 ? 'Mensagem de sistema' : c + 'outra mensagem';
+}
+function midiLog(dir, d, port) {
+  var hex = [];
+  for (var i = 0; i < d.length && i < 12; i++) hex.push((d[i] < 16 ? '0' : '') + Number(d[i]).toString(16).toUpperCase());
+  midi.log.unshift(dir + ' ' + midiDescribe(d) + '  [' + hex.join(' ') + (d.length > 12 ? ' …' : '') + ']  ' + port);
+  if (midi.log.length > 40) midi.log.length = 40;
+  midiLogShow();
+}
+function midiReceive(d, port) {
+  if (!d || !d.length) return;
+  var first = !midi.alive;
+  midi.alive = true;
+  if (d[0] >= 0xF8) { if (first) midiLogShow(); return; } /* relógio e active sensing: só provam que o teclado está ligado */
+  if ((d[0] & 0xF0) === 0xB0 && (d[1] === 0 || d[1] === 32)) {
+    var ch = (d[0] & 15) + 1;
+    (midi.bank[ch] = midi.bank[ch] || {})[d[1]] = d[2];
+  }
+  midiLog('Recebido', d, port);
+}
+function midiLogText() { return midi.log.length ? midi.log.join('\n') : 'Nenhuma mensagem ainda.'; }
+function midiAliveText() {
+  return midi.alive ? 'O teclado está enviando sinais ao Palco.' : midiInputs().length ? 'Nada recebido do teclado até agora. Toque uma tecla ou troque de cena nele.' : 'Nenhuma entrada MIDI encontrada.';
+}
+function midiLogShow() {
+  var l = $('#midi-log'), a = $('#midi-alive');
+  if (l) l.textContent = midiLogText();
+  if (a) a.textContent = midiAliveText();
+}
+function midiSend(d) { midi.out.send(d); midiLog('Enviado', d, midi.out.name); }
+function sendTestNote() {
+  if (!midi.out) { toast('Teclado não conectado'); return; }
+  var ch = midi.noteCh - 1, out = midi.out;
+  try {
+    midiSend([0x90 | ch, 60, 100]);
+    setTimeout(function () { try { out.send([0x80 | ch, 60, 0]); } catch (e) {} }, 800);
+    toast('Nota enviada para ' + out.name);
+  } catch (e) { toast('Falha ao enviar MIDI'); }
 }
 function midiConnect(quiet) {
   if (!midiSupported()) { if (!quiet) { toast('MIDI indisponível neste navegador'); render(); } return; }
   navigator.requestMIDIAccess({ sysex: false }).then(function (acc) {
     midi.access = acc; midi.err = ''; prefs.midiOn = true; savePrefs(); midiPick();
-    acc.onstatechange = function () { midiPick(); if (ui.view === 'home' && ui.tab === 'backup') render(); };
+    midi.alive = false; midi.sig = midiSig(); midiListen(true);
+    acc.onstatechange = midiChanged;
     if (!quiet) toast(midi.out ? 'Conectado: ' + midi.out.name : 'Nenhum teclado encontrado');
     if (ui.view !== 'stage') render();
   }, function () {
@@ -296,24 +368,31 @@ function sendScene(v, quiet) {
   if (!midi.out) { if (!quiet) toast('Teclado não conectado'); return false; }
   var ch = Math.max(1, Math.min(16, parseInt(prefs.midiCh, 10) || 16)) - 1, i = n - 1;
   try {
-    midi.out.send([0xB0 | ch, 0, 85]);
-    midi.out.send([0xB0 | ch, 32, Math.floor(i / 128)]);
-    midi.out.send([0xC0 | ch, i % 128]);
-    if (!quiet) toast('Cena ' + sceneLabel(n) + ' enviada');
+    midiSend([0xB0 | ch, 0, 85]);
+    midiSend([0xB0 | ch, 32, Math.floor(i / 128)]);
+    midiSend([0xC0 | ch, i % 128]);
+    if (!quiet) toast('Cena ' + sceneLabel(n) + ' enviada para ' + midi.out.name);
     return true;
   } catch (e) { toast('Falha ao enviar MIDI'); return false; }
 }
 function midiHTML() {
   var h = '<div class="sec">Teclado (MIDI)</div><p class="note">Ao abrir uma música no palco, o Palco troca o teclado para a cena cadastrada nela. Feito para Roland FANTOM (Bank Select 85 + Program Change no canal de controle).</p>';
-  if (!midiSupported()) return h + '<div class="warn">Este navegador não tem MIDI. No iPhone e no iPad o Safari não suporta; use o Chrome no Android ou no computador.</div>';
+  if (!midiSupported()) return h + '<div class="warn">Este navegador não tem MIDI. No iPad e no iPhone, nem o Safari nem o Chrome têm: abra o Palco no app gratuito Web MIDI Browser, da App Store. No Android ou no computador, use o Chrome.</div>';
   if (midi.err) h += '<div class="warn">' + esc(midi.err) + '</div>';
   if (!midi.access) return h + '<div class="row" style="margin:12px 0"><button class="btn pri" data-a="midi-connect">Conectar teclado</button></div>';
-  var outs = midiOutputs(), chs = '';
-  for (var c = 1; c <= 16; c++) chs += '<option value="' + c + '"' + ((parseInt(prefs.midiCh, 10) || 16) === c ? ' selected' : '') + '>' + c + '</option>';
+  var outs = midiOutputs();
+  function chs(sel) {
+    var o = '';
+    for (var c = 1; c <= 16; c++) o += '<option value="' + c + '"' + (sel === c ? ' selected' : '') + '>' + c + '</option>';
+    return o;
+  }
   h += '<div class="grid"><div><label class="f" for="midi-out">Saída MIDI</label><select class="in" id="midi-out" data-f="midi-out">' +
-    (outs.length ? outs.map(function (o) { return '<option value="' + esc(o.id) + '"' + (midi.out && midi.out.id === o.id ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') : '<option value="">Nenhum teclado encontrado</option>') +
-    '</select></div><div><label class="f" for="midi-ch">Canal de controle</label><select class="in" id="midi-ch" data-f="midi-ch">' + chs + '</select></div></div>' +
-    '<div class="row" style="flex-wrap:wrap;margin-bottom:8px"><input class="in grow" id="midi-test" placeholder="Cena para testar (ex.: A001)" autocapitalize="characters" style="min-width:160px"><button class="btn" data-a="midi-test">Testar</button><button class="btn" data-a="midi-off">Desligar</button></div>';
+    (outs.length && !midi.out ? '<option value="" selected>Escolha a saída</option>' : '') + (outs.length ? outs.map(function (o) { return '<option value="' + esc(o.id) + '"' + (midi.out && midi.out.id === o.id ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') : '<option value="">Nenhum teclado encontrado</option>') +
+    '</select></div><div><label class="f" for="midi-ch">Canal de controle</label><select class="in" id="midi-ch" data-f="midi-ch">' + chs(parseInt(prefs.midiCh, 10) || 16) + '</select></div></div>' +
+    '<div class="row" style="flex-wrap:wrap;margin-bottom:8px"><input class="in grow" id="midi-test" data-f="midi-test" value="' + esc(midi.test) + '" placeholder="Cena para testar (ex.: A001)" autocapitalize="characters" style="min-width:160px"><button class="btn" data-a="midi-test">Testar</button><button class="btn" data-a="midi-connect">Reconectar</button><button class="btn" data-a="midi-off">Desligar</button></div>' +
+    '<div class="sec">Teste de conexão</div><p class="note" id="midi-alive">' + esc(midiAliveText()) + '</p>' +
+    '<div class="row" style="flex-wrap:wrap;margin-bottom:8px"><label class="note" for="midi-notech">Canal da nota</label><select class="in" id="midi-notech" data-f="midi-notech" style="width:90px">' + chs(midi.noteCh) + '</select><button class="btn" data-a="midi-note">Tocar nota no teclado</button><button class="btn" data-a="midi-clear">Limpar lista</button></div>' +
+    '<pre class="ex" id="midi-log" style="max-height:260px;overflow-y:auto;color:var(--text)">' + esc(midiLogText()) + '</pre>';
   return h;
 }
 
@@ -751,7 +830,7 @@ function backupHTML() {
     '<textarea class="in" id="bkpaste" data-f="bkpaste" placeholder="Cole aqui o backup copiado"></textarea>' +
     '<div class="row" style="margin-top:10px"><button class="btn" data-a="bk-paste">Restaurar do texto</button></div>' +
     '<details><summary>Importar cifras de arquivos</summary><p class="note">Em “Importar arquivo” você pode escolher arquivos .txt, .pro, .cho ou .crd (ChordPro). Cada arquivo vira uma música. Arquivos .json são backups e são mesclados com o que você já tem.</p></details>' +
-    '<p class="note">' + state.songs.length + ' músicas · ' + state.sets.length + ' setlists</p>';
+    '<p class="note">' + state.songs.length + ' músicas · ' + state.sets.length + ' setlists · Palco versão 7</p>';
 }
 
 function songEditHTML() {
@@ -1191,7 +1270,9 @@ function act(a, id, t) {
     /* teclado */
     case 'midi-connect': midiConnect(false); break;
     case 'midi-test': sendScene($('#midi-test').value); break;
-    case 'midi-off': midi.access = null; midi.out = null; prefs.midiOn = false; savePrefs(); render(); break;
+    case 'midi-note': sendTestNote(); break;
+    case 'midi-clear': midi.log = []; midiLogShow(); break;
+    case 'midi-off': midiListen(false); if (midi.access) midi.access.onstatechange = null; midi.access = null; midi.out = null; prefs.midiOn = false; savePrefs(); render(); break;
     /* backup */
     case 'bk-download': download('palco-backup-' + new Date().toISOString().slice(0, 10) + '.json', backupText()); toast('Backup gerado'); break;
     case 'bk-copy': copyText(backupText(), 'Backup copiado'); break;
@@ -1221,6 +1302,8 @@ document.addEventListener('input', function (e) {
   else if (f === 'imp-chords') { prefs.chordsOnly = t.checked; savePrefs(); }
   else if (f === 'pf-proxy') { prefs.proxy = v.trim(); savePrefs(); }
   else if (f === 'midi-out') { prefs.midiOut = v; savePrefs(); midiPick(); }
+  else if (f === 'midi-test') midi.test = v;
+  else if (f === 'midi-notech') midi.noteCh = parseInt(v, 10) || 1;
   else if (f === 'midi-ch') { prefs.midiCh = parseInt(v, 10) || 16; savePrefs(); }
   else if (f === 's-name') { getSet(ui.setId).name = v; save(); }
   else if (f === 's-info') { getSet(ui.setId).info = v; save(); }
